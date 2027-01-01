@@ -6,9 +6,9 @@ import { toast } from "sonner"
 import { FormDialog } from "@/components/form-dialog"
 import { Badge, ClinicLink, Empty, Field, Figures, PageTitle, Pane, Segments, Select, SUB, SubBadge, Table } from "@/components/kit"
 import { Button } from "@/components/ui/button"
-import { type Clinic, MODULES, type Payment, type SubStatus } from "@/lib/data"
+import { type Clinic, MODULES, type Payment, SUB_STATUSES, type SubStatus } from "@/lib/data"
 import { date, inr, plural } from "@/lib/format"
-import { changePlan, isLive, markPaid, monthly, openBranches, planOf, priceOf, setSub, usePlatform } from "@/lib/store"
+import { changeSubscription, isLive, markPaid, monthly, openBranches, planOf, usePlatform } from "@/lib/store"
 
 export function SubscriptionDialog({ clinic, onClose }: { clinic: Clinic; onClose: () => void }) {
   const { branches: all, plans } = usePlatform()
@@ -21,9 +21,8 @@ export function SubscriptionDialog({ clinic, onClose }: { clinic: Clinic; onClos
   const changed = planId !== clinic.planId || cycle !== clinic.cycle || sub !== clinic.sub
   const tooMany = plan.maxBranches !== null && branches > plan.maxBranches
   const problem = tooMany ? `${plan.name} allows ${plural(plan.maxBranches!, "branch", "branches")}; this clinic has ${branches}` : ""
-  const save = () => {
-    changePlan(clinic.id, planId, cycle)
-    if (sub !== clinic.sub) setSub(clinic.id, sub)
+  const save = async () => {
+    await changeSubscription(clinic.id, planId, cycle, sub)
     toast.success(`${clinic.name} updated`, { description: `${plan.name}, ${SUB[sub].label.toLowerCase()}` })
     onClose()
   }
@@ -34,20 +33,20 @@ export function SubscriptionDialog({ clinic, onClose }: { clinic: Clinic; onClos
           <Select value={planId} onChange={(e) => setPlanId(e.target.value)}>
             {plans.filter((p) => p.active || p.id === clinic.planId).map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}, {inr(p.id === clinic.planId ? priceOf(clinic) : p.price)} a month
+                {p.name}, {inr(p.id === clinic.planId ? clinic.price : p.price)} a month
               </option>
             ))}
           </Select>
         </Field>
         <Field label="Pays" hint="Yearly is 10% cheaper">
           <Select value={cycle} onChange={(e) => setCycle(e.target.value as Clinic["cycle"])}>
-            <option value="monthly">Every month</option>
-            <option value="yearly">Every year</option>
+            <option value="Monthly">Every month</option>
+            <option value="Yearly">Every year</option>
           </Select>
         </Field>
         <Field label="Status" hint={SUB[sub].hint} className="sm:col-span-2">
           <Select value={sub} onChange={(e) => setStatus(e.target.value as SubStatus)}>
-            {(Object.keys(SUB) as SubStatus[]).map((s) => (
+            {SUB_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {SUB[s].label}
               </option>
@@ -128,6 +127,7 @@ export function Payments() {
         ]}
       />
       <Pane icon={CreditCard} title="Clinic subscriptions" bodyClassName="p-0">
+        {!clinics.length && <Empty>No clinics yet.</Empty>}
         <Table head={[{ label: "Clinic" }, { label: "Plan" }, { label: "Pays" }, { label: "A month", right: true }, { label: "Status" }, { label: "Trial end or renewal" }, { label: <span className="sr-only">Action</span> }]}>
           {clinics.map((c) => (
             <tr key={c.id}>
@@ -135,7 +135,7 @@ export function Payments() {
                 <ClinicLink clinic={c} />
               </td>
               <td>{planOf(c).name}</td>
-              <td>{c.cycle === "yearly" ? "Yearly" : "Monthly"}</td>
+              <td>{c.cycle === "Yearly" ? "Yearly" : "Monthly"}</td>
               <td className="text-right tabular-nums">{inr(monthly(c))}</td>
               <td>
                 <SubBadge status={c.sub} />

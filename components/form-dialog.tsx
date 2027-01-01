@@ -1,6 +1,7 @@
 "use client"
 
 import type { LucideIcon } from "lucide-react"
+import { useSend } from "@/components/auth/step"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
@@ -9,9 +10,10 @@ import { cn } from "@/lib/utils"
 export const inDialog = { withinPortal: false, shadow: "md" as const }
 
 /** A form in a dialog. Render only while open, so every form starts fresh. */
-export function FormDialog({ icon: Icon, title, description, problem, submit, canSubmit = !problem, onSubmit, secondary, onClose, className, bodyClassName, children }: { icon: LucideIcon; title: string; description: string; /** Why the form cannot be saved yet. */ problem?: string; submit: string; /** Set when the note beside the buttons is not a problem. */ canSubmit?: boolean; onSubmit: () => void; /** Another way to save, shown before the main button. */ secondary?: { label: string; onClick: () => void }; onClose: () => void; className?: string; bodyClassName?: string; children: React.ReactNode }) {
+export function FormDialog({ icon: Icon, title, description, problem, submit, canSubmit = !problem, onSubmit, secondary, onClose, isDone, className, bodyClassName, children }: { icon: LucideIcon; title: string; description: string; /** Why the form cannot be saved yet. */ problem?: string; submit: string; /** Set when the note beside the buttons is not a problem. */ canSubmit?: boolean; /** The dialog shows the message when it fails. */ onSubmit: () => void | Promise<void>; /** Another way to save, shown before the main button. */ secondary?: { label: string; onClick: () => void }; onClose: () => void; /** The work is already saved: nothing to cancel. */ isDone?: boolean; className?: string; bodyClassName?: string; children: React.ReactNode }) {
+  const { busy, problem: failed, send } = useSend()
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent
         className={cn("flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-2xl", className)}
         onOpenAutoFocus={(e) => {
@@ -31,18 +33,20 @@ export function FormDialog({ icon: Icon, title, description, problem, submit, ca
         </header>
         <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto p-5", bodyClassName)}>{children}</div>
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 rounded-b-xl border-t bg-card px-5 py-3">
-          <p className="mr-auto text-xs text-muted-foreground" aria-live="polite">
-            {problem}
+          <p className={cn("mr-auto max-w-sm text-xs", failed ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
+            {failed || problem}
           </p>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
+          {!isDone && (
+            <Button variant="outline" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+          )}
           {secondary && (
             <Button variant="outline" disabled={!!problem} onClick={secondary.onClick}>
               {secondary.label}
             </Button>
           )}
-          <Button disabled={!canSubmit} onClick={onSubmit}>
+          <Button disabled={!canSubmit || busy} onClick={() => send(async () => onSubmit())}>
             {submit}
           </Button>
         </footer>

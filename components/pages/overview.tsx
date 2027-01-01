@@ -4,8 +4,8 @@ import Link from "next/link"
 import { Activity, Building2, CircleAlert, IndianRupee, LifeBuoy, MapPin, ReceiptText } from "lucide-react"
 import { Badge, ClinicLink, Empty, Figures, Pane, PageTitle, type Tone } from "@/components/kit"
 import { LoadChart } from "@/components/load-chart"
-import { type Clinic, MODULES, TODAY } from "@/lib/data"
-import { date, dateTime, daysBetween, inr, num, percent, plural } from "@/lib/format"
+import { type Clinic, MODULES } from "@/lib/data"
+import { date, dateTime, daysBetween, inr, num, percent, plural, today as dayToday } from "@/lib/format"
 import { ALL_MODULES, avgMs, errorRate, isBad, series, usage } from "@/lib/load"
 import { isLive, isOn, monthly, planOf, usePlatform } from "@/lib/store"
 
@@ -22,8 +22,8 @@ export function Overview() {
   const live = clinics.filter(isLive)
   const late = payments.filter((p) => p.status === "failed")
   const today = usage(live, ALL_MODULES, "today")
-  const branches = all.filter((b) => b.status === "active" && live.some((c) => c.id === b.clinicId))
-  const trials = live.filter((c) => c.sub === "trial")
+  const branches = all.filter((b) => b.status === "Active" && live.some((c) => c.id === b.clinicId))
+  const trials = live.filter((c) => c.sub === "Trial")
 
   const alerts: Alert[] = [
     ...live.flatMap((clinic) =>
@@ -34,9 +34,9 @@ export function Overview() {
     ),
     ...late.flatMap((p): Alert[] => {
       const clinic = live.find((c) => c.id === p.clinicId)
-      return clinic ? [{ clinic, tone: clinic.sub === "read_only" ? "rose" : "amber", label: clinic.sub === "read_only" ? "Read only" : "Past due", text: `${inr(p.amount + p.gst)} was due on ${date(p.dueOn)}`, href: "/payments" }] : []
+      return clinic ? [{ clinic, tone: clinic.sub === "ReadOnly" ? "rose" : "amber", label: clinic.sub === "ReadOnly" ? "Read only" : "Past due", text: `${inr(p.amount + p.gst)} was due on ${date(p.dueOn)}`, href: "/payments" }] : []
     }),
-    ...trials.filter((c) => daysBetween(TODAY, c.endsOn) <= 7).map((clinic): Alert => ({ clinic, tone: "blue", label: "Trial ending", text: `Ends on ${date(clinic.endsOn)}, no plan bought yet`, href: `/clinics/${clinic.id}` })),
+    ...trials.filter((c) => daysBetween(dayToday(), c.endsOn) <= 7).map((clinic): Alert => ({ clinic, tone: "blue", label: "Trial ending", text: `Ends on ${date(clinic.endsOn)}, no plan bought yet`, href: `/clinics/${clinic.id}` })),
   ]
   const busiest = live.map((c) => ({ c, u: usage([c], ALL_MODULES, "today") })).sort((a, b) => b.u.requests - a.u.requests).slice(0, 6)
   const top = busiest[0]?.u.requests || 1
@@ -44,7 +44,7 @@ export function Overview() {
 
   return (
     <>
-      <PageTitle title="Overview" note={`Every clinic, sample figures of ${date(TODAY)}`} />
+      <PageTitle title="Overview" note={`Every clinic, ${date(dayToday())}`} />
       <Figures
         items={[
           { label: "Clinics", value: live.length, note: `${trials.length} on trial`, icon: Building2, href: "/clinics" },

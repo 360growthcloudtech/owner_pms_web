@@ -4,10 +4,11 @@ import { useState } from "react"
 import { Blocks } from "lucide-react"
 import { toast } from "sonner"
 import { FormDialog } from "@/components/form-dialog"
-import { Badge, ClinicLink, Field, PageTitle, Pane, Select } from "@/components/kit"
+import { Badge, ClinicLink, Empty, Field, PageTitle, Pane, Select } from "@/components/kit"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Tip } from "@/components/ui/tooltip"
+import { act } from "@/lib/act"
 import { type Clinic, type ModuleId, MODULES } from "@/lib/data"
 import { isLive, isOn, planOf, setModule, usePlatform } from "@/lib/store"
 
@@ -16,12 +17,9 @@ export function useModuleSwitch() {
   const [asking, setAsking] = useState<{ clinic: Clinic; id: ModuleId; on: boolean } | null>(null)
   const [reason, setReason] = useState("")
   const name = (id: ModuleId) => MODULES.find((m) => m.id === id)!.name
-  const done = (clinic: Clinic, id: ModuleId, on: boolean, why: string) => {
-    setModule(clinic.id, id, on, why)
-    toast.success(`${name(id)} is ${on ? "on" : "off"} for ${clinic.name}`)
-  }
+  const said = (clinic: Clinic, id: ModuleId, on: boolean) => `${name(id)} is ${on ? "on" : "off"} for ${clinic.name}`
   const change = (clinic: Clinic, id: ModuleId, on: boolean) => {
-    if (planOf(clinic).modules.includes(id) === on) return done(clinic, id, on, "")
+    if (planOf(clinic).modules.includes(id) === on) return void act(setModule(clinic.id, id, on, ""), said(clinic, id, on))
     setReason("")
     setAsking({ clinic, id, on })
   }
@@ -33,8 +31,9 @@ export function useModuleSwitch() {
       description={asking.clinic.name}
       problem={reason.trim() ? "" : "Write the reason"}
       submit={asking.on ? "Switch on" : "Switch off"}
-      onSubmit={() => {
-        done(asking.clinic, asking.id, asking.on, reason.trim())
+      onSubmit={async () => {
+        await setModule(asking.clinic.id, asking.id, asking.on, reason.trim())
+        toast.success(said(asking.clinic, asking.id, asking.on))
         setAsking(null)
       }}
       onClose={() => setAsking(null)}
@@ -121,6 +120,13 @@ export function Modules() {
               </tr>
             </thead>
             <tbody>
+              {!rows.length && (
+                <tr>
+                  <td colSpan={MODULES.length + 1}>
+                    <Empty>{live.length ? "No clinic is on this plan." : "No clinics yet. Add the first one on the page Clinics."}</Empty>
+                  </td>
+                </tr>
+              )}
               {rows.map((c) => (
                 <tr key={c.id} className="border-t first:border-t-0">
                   <td className="sticky left-0 z-10 max-w-52 bg-card px-4 py-2">

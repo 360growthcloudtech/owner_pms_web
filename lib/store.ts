@@ -1,21 +1,28 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
-import { type Branch, BRANCHES, type Clinic, CLINICS, type Member, MEMBERS, type ModuleId, type Payment, PAYMENTS, type Plan, PLANS, type SubStatus, type Ticket, TICKETS, TODAY, type Zone, ZONES } from "@/lib/data"
+import { BranchStatus, type Clinic as ApiClinic, type NewClinicRequest, type Plan as ApiPlan, SubscriptionStatus } from "@/lib/api/admin"
+import { api, ApiError } from "@/lib/api/client"
+import { type Branch, type Clinic, type Member, MEMBERS, type ModuleId, type Payment, type Plan, type SubStatus, type Ticket } from "@/lib/data"
+import { isoDay } from "@/lib/format"
+import { currentLogin } from "@/lib/session"
 
-// Changes live in memory until the page is reloaded. Each function below becomes one API call later.
+// Plans and clinics live in the backend. They are read when the panel opens, and again after every change.
 interface State {
+  /** Why the plans and clinics could not be read. */
+  problem: string
+  ready: boolean
   plans: Plan[]
   clinics: Clinic[]
   branches: Branch[]
+  /** These two have no API yet, so there are none. */
   payments: Payment[]
   tickets: Ticket[]
+  /** Sample data. */
   members: Member[]
 }
-const initial: State = { plans: PLANS, clinics: CLINICS, branches: BRANCHES, payments: PAYMENTS, tickets: TICKETS, members: MEMBERS }
+const initial: State = { problem: "", ready: false, plans: [], clinics: [], branches: [], payments: [], tickets: [], members: MEMBERS }
 
-/** The person signed in. There is no sign-in yet. */
-const ME = "m1"
 let state = initial
 const listeners = new Set<() => void>()
 const update = (patch: Partial<State>) => {
@@ -29,83 +36,119 @@ const subscribe = (notify: () => void) => {
   }
 }
 export const usePlatform = () => useSyncExternalStore(subscribe, () => state, () => initial)
-export const useMe = () => usePlatform().members.find((m) => m.id === ME)!
+
+const planFrom = (p: ApiPlan): Plan => ({ ...p, modules: p.modules as ModuleId[], active: p.isOffered })
+const clinicFrom = (c: ApiClinic): Clinic => ({
+  id: c.id,
+  name: c.name,
+  legalName: c.legalName,
+  speciality: c.speciality,
+  city: c.city,
+  ownerName: c.superAdmin?.name ?? "Not set",
+  ownerEmail: c.superAdmin?.email ?? "",
+  phone: c.superAdmin?.mobile ?? "",
+  hasPassword: c.superAdmin?.hasPassword ?? false,
+  gstin: c.gstin ?? undefined,
+  joinedOn: isoDay(c.joinedAt),
+  planId: c.subscription.planId,
+  price: c.subscription.price,
+  cycle: c.subscription.cycle,
+  sub: c.subscription.status,
+  // A day without a time, which the client reads as midnight in London.
+  endsOn: c.subscription.endsOn.toISOString().slice(0, 10),
+  overrides: Object.fromEntries(c.switchedModules.map((m) => [m.module, { on: m.isOn, reason: m.reason }])),
+  staff: c.logins,
+})
+
+let asked = 0
+async function read() {
+  const mine = ++asked
+  const [plans, clinics] = await Promise.all([api.plans.list(), api.clinics.list()])
+  // A newer answer is on its way.
+  if (mine !== asked) return
+  update({
+    problem: "",
+    ready: true,
+    plans: plans.map(planFrom),
+    clinics: clinics.map(clinicFrom),
+    branches: clinics.flatMap((c) => c.branches.map((b) => ({ id: b.id, clinicId: c.id, name: b.name, code: b.code, zone: b.zone ?? undefined, status: b.status }))),
+  })
+}
+export async function loadPlatform() {
+  update({ problem: "" })
+  await read().catch((error) => {
+    if (!(error instanceof ApiError)) throw error
+    update({ problem: error.message })
+  })
+}
+/** Forgets everything, for the next person on this computer. */
+export const clearPlatform = () => {
+  asked++
+  update(initial)
+}
 
 const edit = <T extends { id: string }>(list: T[], id: string, patch: Partial<T>) => list.map((x) => (x.id === id ? { ...x, ...patch } : x))
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-const stamp = () => `${TODAY} 14:20`
 
 export const planOf = (c: Pick<Clinic, "planId">) => state.plans.find((p) => p.id === c.planId)!
 /** A module is on when the plan has it, unless it was switched by hand. */
 export const isOn = (c: Clinic, m: ModuleId) => c.overrides[m]?.on ?? planOf(c).modules.includes(m)
-export const isLive = (c: Clinic) => c.sub !== "cancelled"
-/** The price of one month for this clinic. */
-export const priceOf = (c: Clinic) => c.price ?? planOf(c).price
+export const isLive = (c: Clinic) => c.sub !== SubscriptionStatus.Cancelled
 /** What a clinic brings in each month, before GST. Paying by the year is 10% cheaper. */
-export const monthly = (c: Clinic) => (c.sub === "active" || c.sub === "past_due" ? priceOf(c) * (c.cycle === "yearly" ? 0.9 : 1) : 0)
+export const monthly = (c: Clinic) => (c.sub === SubscriptionStatus.Active || c.sub === SubscriptionStatus.PastDue ? c.price * (c.cycle === "Yearly" ? 0.9 : 1) : 0)
 export const branchesOf = (branches: Branch[], clinicId: string) => branches.filter((b) => b.clinicId === clinicId)
-export const openBranches = (branches: Branch[], clinicId: string) => branchesOf(branches, clinicId).filter((b) => b.status !== "inactive")
-
-/** An email can be active only once in the whole system. */
-export const emailTaken = (email: string) => !!email.trim() && (state.clinics.some((c) => isLive(c) && same(c.ownerEmail, email)) || state.members.some((m) => m.active && same(m.email, email)))
-export const nameTaken = (name: string) => state.clinics.some((c) => same(c.name, name))
-
-export function addClinic(draft: Pick<Clinic, "name" | "speciality" | "city" | "ownerName" | "ownerEmail" | "phone" | "planId" | "endsOn">, firstBranch: string, zone: Zone) {
-  const base = draft.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "clinic"
-  const id = state.clinics.some((c) => c.id === base) ? `${base}-${state.clinics.length}` : base
-  update({
-    clinics: [{ ...draft, id, legalName: draft.name, joinedOn: TODAY, cycle: "monthly", sub: planOf(draft).trialDays ? "trial" : "active", overrides: {}, staff: 1, storageGb: 0, size: 0 }, ...state.clinics],
-    branches: [...state.branches, { id: crypto.randomUUID(), clinicId: id, name: firstBranch, code: firstBranch.replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase(), zone, status: "onboarding" }],
-  })
-  return id
-}
+export const openBranches = (branches: Branch[], clinicId: string) => branchesOf(branches, clinicId).filter((b) => b.status !== BranchStatus.Inactive)
 /** A clinic is in the zones of its branches: one when it starts, more as it grows. */
-export const zonesOf = (branches: Branch[], clinicId: string) => ZONES.filter((z) => branchesOf(branches, clinicId).some((b) => b.zone === z))
-export const addBranch = (branch: Omit<Branch, "id" | "status">) => update({ branches: [...state.branches, { ...branch, id: crypto.randomUUID(), status: "onboarding" }] })
-export const setBranchStatus = (id: string, status: Branch["status"]) => update({ branches: edit(state.branches, id, { status }) })
-
-export function setModule(clinicId: string, m: ModuleId, on: boolean, reason: string) {
-  const c = state.clinics.find((x) => x.id === clinicId)!
-  const overrides = { ...c.overrides }
-  // Back to what the plan says: nothing special to remember.
-  if (planOf(c).modules.includes(m) === on) delete overrides[m]
-  else overrides[m] = { on, reason }
-  update({ clinics: edit(state.clinics, clinicId, { overrides }) })
-}
-export function changePlan(clinicId: string, planId: string, cycle: Clinic["cycle"]) {
-  const c = state.clinics.find((x) => x.id === clinicId)!
-  update({ clinics: edit(state.clinics, clinicId, { planId, cycle, price: planId === c.planId ? c.price : undefined }) })
-}
-
-export const planNameTaken = (name: string, id?: string) => state.plans.some((p) => p.id !== id && same(p.name, name))
-export const addPlan = (plan: Omit<Plan, "id" | "active">) => update({ plans: [...state.plans, { ...plan, id: crypto.randomUUID(), active: true }] })
-/** Changes a plan. Its modules change at once for every clinic on it; the price only if `priceForAll`. */
-export function savePlan(id: string, patch: Omit<Plan, "id" | "active">, priceForAll: boolean) {
-  const old = state.plans.find((p) => p.id === id)!
-  const clinics = state.clinics.map((c) => {
-    if (c.planId !== id) return c
-    const kept = priceForAll ? undefined : (c.price ?? old.price)
-    // A module switched by hand that the plan now treats the same way is nothing special any more.
-    const overrides = Object.fromEntries(Object.entries(c.overrides).filter(([m, o]) => o.on !== patch.modules.includes(m as ModuleId)))
-    return { ...c, overrides, price: kept === patch.price ? undefined : kept }
-  })
-  update({ plans: edit(state.plans, id, patch), clinics })
-}
-export const setPlanActive = (id: string, active: boolean) => update({ plans: edit(state.plans, id, { active }) })
+export const zonesOf = (branches: Branch[], clinicId: string) => [...new Set(branchesOf(branches, clinicId).flatMap((b) => b.zone ?? []))].sort()
 /** Plans that can be given to a clinic, cheapest first. */
 export const offered = (plans: Plan[]) => plans.filter((p) => p.active).sort((a, b) => a.price - b.price)
-export const setSub = (clinicId: string, sub: SubStatus, endsOn?: string) => update({ clinics: edit(state.clinics, clinicId, endsOn ? { sub, endsOn } : { sub }) })
 
-export function markPaid(id: string) {
-  const p = state.payments.find((x) => x.id === id)!
-  const c = state.clinics.find((x) => x.id === p.clinicId)!
-  const clear = !state.payments.some((x) => x.id !== id && x.clinicId === c.id && x.status === "failed")
-  update({
-    payments: edit(state.payments, id, { status: "paid", paidOn: TODAY }),
-    clinics: clear && (c.sub === "past_due" || c.sub === "read_only") ? edit(state.clinics, c.id, { sub: "active", endsOn: "2027-01-26" }) : state.clinics,
-  })
+// These tell a person early. The backend has the last word.
+export const nameTaken = (name: string) => state.clinics.some((c) => same(c.name, name))
+export const emailTaken = (email: string) => !!email.trim() && (state.clinics.some((c) => same(c.ownerEmail, email)) || state.members.some((m) => m.active && same(m.email, email)))
+export const planNameTaken = (name: string, id?: string) => state.plans.some((p) => p.id !== id && same(p.name, name))
+
+/** Gives back the clinic's id and the link with which its super admin chooses a password. */
+export async function addClinic(newClinicRequest: NewClinicRequest) {
+  const added = await api.clinics.add({ newClinicRequest })
+  await read()
+  return added
 }
-export const replyTo = (id: string, text: string) => update({ tickets: edit(state.tickets, id, { status: "answered", reply: { by: state.members.find((m) => m.id === ME)!.name, text, at: stamp() } }) })
+export const newAccessLink = async (clinicId: string) => (await api.clinics.invite({ id: clinicId })).link
+export async function addBranch(clinicId: string, branch: { name: string; code: string; zone: string | null }) {
+  await api.clinics.addBranch({ id: clinicId, newBranchRequest: branch })
+  await read()
+}
+export async function setBranchStatus(branch: Branch, status: BranchStatus) {
+  await api.clinics.setBranchStatus({ id: branch.clinicId, branchId: branch.id, branchStatusRequest: { status } })
+  await read()
+}
+export async function setModule(clinicId: string, module: ModuleId, isOn: boolean, reason: string) {
+  await api.clinics.setModule({ id: clinicId, module, moduleRequest: { isOn, reason } })
+  await read()
+}
+export async function changeSubscription(clinicId: string, planId: string, cycle: Clinic["cycle"], status: SubStatus) {
+  await api.clinics.changeSubscription({ id: clinicId, subscriptionRequest: { planId, cycle, status } })
+  await read()
+}
+
+export async function addPlan(planDetails: Omit<Plan, "id" | "active">) {
+  await api.plans.add({ planDetails })
+  await read()
+}
+/** Changes a plan. Its modules change at once for every clinic on it; the price only if `priceForAll`. */
+export async function savePlan(id: string, plan: Omit<Plan, "id" | "active">, priceForAll: boolean) {
+  await api.plans.save({ id, savePlanRequest: { plan, priceForAll } })
+  await read()
+}
+export async function setPlanActive(id: string, isOffered: boolean) {
+  await api.plans.offer({ id, offerRequest: { isOffered } })
+  await read()
+}
+
+// Still only on this screen, until these have an API.
+export const markPaid = (id: string) => update({ payments: edit(state.payments, id, { status: "paid", paidOn: isoDay(new Date()) }) })
+export const replyTo = (id: string, text: string) => update({ tickets: edit(state.tickets, id, { status: "answered", reply: { by: currentLogin()?.name ?? "", text, at: new Date().toISOString() } }) })
 export const setTicket = (id: string, status: Ticket["status"]) => update({ tickets: edit(state.tickets, id, { status }) })
 export const addMember = (m: Pick<Member, "name" | "email" | "role">) => update({ members: [...state.members, { ...m, id: crypto.randomUUID(), twoFactor: false, active: true }] })
 export const setMember = (id: string, patch: Partial<Member>) => update({ members: edit(state.members, id, patch) })

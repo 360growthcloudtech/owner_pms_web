@@ -6,19 +6,20 @@ import { Building2, Plus } from "lucide-react"
 import { toast } from "sonner"
 import { FormDialog } from "@/components/form-dialog"
 import { BigButton, ClinicLink, Empty, Field, PageTitle, Pane, SearchBox, Select, StatStrip, SUB, SubBadge, Table } from "@/components/kit"
+import { LinkToSend } from "@/components/access-link"
 import { Input } from "@/components/ui/input"
-import { MODULES, type SubStatus, TODAY, type Zone, ZONES } from "@/lib/data"
-import { addDays, date, inr, num, plural } from "@/lib/format"
-import { ALL_MODULES, usage } from "@/lib/load"
+import { MODULES, SUB_STATUSES, type SubStatus, ZONES } from "@/lib/data"
+import { date, inr, plural } from "@/lib/format"
 import { addClinic, emailTaken, isOn, nameTaken, offered, openBranches, planOf, usePlatform, zonesOf } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 export function AddClinicDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter()
   const plans = offered(usePlatform().plans)
-  const [form, setForm] = useState({ name: "", speciality: "", city: "", zone: "", branch: "", ownerName: "", ownerEmail: "", phone: "", planId: (plans.find((p) => p.id === "growth") ?? plans[0]).id })
+  const [added, setAdded] = useState<{ id: string; link: string } | null>(null)
+  const [form, setForm] = useState({ name: "", speciality: "", city: "", zone: "", branch: "", ownerName: "", ownerEmail: "", phone: "", planId: plans[0]?.id })
   const field = (key: keyof typeof form) => ({ value: form[key], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value }) })
-  const plan = plans.find((p) => p.id === form.planId)!
+  const plan = plans.find((p) => p.id === form.planId)
   const taken = emailTaken(form.ownerEmail)
   const problem = !form.name.trim()
     ? "Enter the clinic's name"
@@ -39,14 +40,31 @@ export function AddClinicDialog({ onClose }: { onClose: () => void }) {
                   : form.phone.replace(/\D/g, "").length < 10
                     ? "Enter a 10-digit mobile number"
                     : ""
-  const save = () => {
-    const id = addClinic({ name: form.name.trim(), speciality: form.speciality.trim() || "General", city: form.city.trim(), ownerName: form.ownerName.trim(), ownerEmail: form.ownerEmail.trim(), phone: form.phone.trim(), planId: plan.id, endsOn: addDays(TODAY, plan.trialDays || 30) }, form.branch.trim(), form.zone as Zone)
+  if (!plan) {
+    return (
+      <FormDialog className="sm:max-w-md" icon={Building2} title="Add clinic" description="Every clinic has a plan" submit="Open plans" onSubmit={() => (onClose(), router.push("/plans"))} onClose={onClose}>
+        <p className="text-sm">There is no plan to give yet. Create one first: its price, limits and modules.</p>
+      </FormDialog>
+    )
+  }
+  const save = async () => {
+    const { id, invite } = await addClinic({ name: form.name, speciality: form.speciality, city: form.city, zone: form.zone, branch: form.branch, superAdminName: form.ownerName, superAdminMobile: form.phone, superAdminEmail: form.ownerEmail.trim(), planId: plan.id })
     toast.success(`${form.name.trim()} added`, { description: plan.trialDays ? `Trial of ${plan.trialDays} days has started` : `${plan.name} has started, without a free trial` })
-    onClose()
-    router.push(`/clinics/${id}`)
+    setAdded({ id, link: invite.link })
+  }
+  if (added) {
+    const open = () => {
+      onClose()
+      router.push(`/clinics/${added.id}`)
+    }
+    return (
+      <FormDialog className="sm:max-w-lg" icon={Building2} title={`${form.name.trim()} is added`} description="One step is left: the super admin chooses a password" isDone submit="Open the clinic" onSubmit={open} onClose={open}>
+        <LinkToSend link={added.link} name={form.ownerName.trim()} />
+      </FormDialog>
+    )
   }
   return (
-    <FormDialog icon={Building2} title="Add clinic" description="The super admin of the clinic gets an email to set a password" problem={problem} submit={plan.trialDays ? "Add and start trial" : "Add clinic"} onSubmit={save} onClose={onClose}>
+    <FormDialog icon={Building2} title="Add clinic" description="At the end you get a link for its super admin" problem={problem} submit={plan.trialDays ? "Add and start trial" : "Add clinic"} onSubmit={save} onClose={onClose}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Clinic name">
           <Input {...field("name")} placeholder="City Skin Clinic" />
@@ -113,12 +131,12 @@ export function Clinics() {
   const [search, setSearch] = useState("")
   const [adding, setAdding] = useState(false)
   const words = search.toLowerCase().split(/\s+/).filter(Boolean)
-  const rows = clinics.filter((c) => (status === "all" || c.sub === status) && (!plan || c.planId === plan) && (!zone || zonesOf(branches, c.id).includes(zone as Zone)) && words.every((w) => `${c.name} ${c.city} ${c.speciality} ${c.ownerName} ${c.ownerEmail}`.toLowerCase().includes(w)))
+  const rows = clinics.filter((c) => (status === "all" || c.sub === status) && (!plan || c.planId === plan) && (!zone || zonesOf(branches, c.id).includes(zone)) && words.every((w) => `${c.name} ${c.city} ${c.speciality} ${c.ownerName} ${c.ownerEmail}`.toLowerCase().includes(w)))
   return (
     <>
       <PageTitle title="Clinics" />
       <div className="flex flex-wrap items-center gap-3">
-        <StatStrip label="Status" value={status} onChange={setStatus} stats={[{ id: "all", label: "All clinics", value: clinics.length, icon: Building2 }, ...(Object.keys(SUB) as SubStatus[]).map((s) => ({ id: s, label: SUB[s].label, value: clinics.filter((c) => c.sub === s).length, icon: SUB[s].icon, tone: SUB[s].tone }))]} />
+        <StatStrip label="Status" value={status} onChange={setStatus} stats={[{ id: "all", label: "All clinics", value: clinics.length, icon: Building2 }, ...SUB_STATUSES.map((s) => ({ id: s, label: SUB[s].label, value: clinics.filter((c) => c.sub === s).length, icon: SUB[s].icon, tone: SUB[s].tone }))]} />
         <BigButton icon={Plus} onClick={() => setAdding(true)}>
           Add clinic
         </BigButton>
@@ -126,7 +144,7 @@ export function Clinics() {
       <div className="flex flex-wrap items-center gap-3">
         <Select aria-label="Zone" className="w-36" value={zone} onChange={(e) => setZone(e.target.value)}>
           <option value="">Any zone</option>
-          {ZONES.map((z) => (
+          {[...new Set(branches.flatMap((b) => b.zone ?? []))].sort().map((z) => (
             <option key={z} value={z}>
               {z} zone
             </option>
@@ -144,14 +162,17 @@ export function Clinics() {
       </div>
       <Pane icon={Building2} title={rows.length === 1 ? "1 clinic" : `${rows.length} clinics`} bodyClassName="p-0">
         {rows.length ? (
-          <Table head={[{ label: "Clinic" }, { label: "Zone" }, { label: "Super admin" }, { label: "Plan" }, { label: "Status" }, { label: "Branches", right: true }, { label: "Staff logins", right: true }, { label: "Modules", right: true }, { label: "Requests today", right: true }, { label: "Trial end or renewal" }]}>
+          <Table head={[{ label: "Clinic" }, { label: "Zone" }, { label: "Super admin" }, { label: "Plan" }, { label: "Status" }, { label: "Branches", right: true }, { label: "Staff logins", right: true }, { label: "Modules", right: true }, { label: "Trial end or renewal" }]}>
             {rows.map((c) => (
               <tr key={c.id} className="hover:bg-muted/40">
                 <td>
                   <ClinicLink clinic={c} />
                 </td>
                 <td className="whitespace-nowrap">{zonesOf(branches, c.id).join(", ") || "Not set"}</td>
-                <td className="whitespace-nowrap">{c.ownerName}</td>
+                <td className="whitespace-nowrap">
+                  {c.ownerName}
+                  {!c.hasPassword && <span className="block text-xs text-amber-800">Has not signed in yet</span>}
+                </td>
                 <td>{planOf(c).name}</td>
                 <td>
                   <SubBadge status={c.sub} />
@@ -161,13 +182,12 @@ export function Clinics() {
                 <td className="text-right tabular-nums">
                   {MODULES.filter((m) => isOn(c, m.id)).length} of {MODULES.length}
                 </td>
-                <td className="text-right tabular-nums">{num(usage([c], ALL_MODULES, "today").requests)}</td>
                 <td className="whitespace-nowrap">{date(c.endsOn)}</td>
               </tr>
             ))}
           </Table>
         ) : (
-          <Empty>No clinic matches. Clear the search or choose another zone, plan or status.</Empty>
+          <Empty>{clinics.length ? "No clinic matches. Clear the search or choose another zone, plan or status." : "No clinics yet. Add the first one."}</Empty>
         )}
       </Pane>
       {adding && <AddClinicDialog onClose={() => setAdding(false)} />}

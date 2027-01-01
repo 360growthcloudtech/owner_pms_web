@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { Member } from "@/lib/data"
 import { dateTime } from "@/lib/format"
-import { addMember, emailTaken, setMember, useMe, usePlatform } from "@/lib/store"
+import { addMember, emailTaken, setMember, usePlatform } from "@/lib/store"
+import { useLogin } from "@/lib/session"
 
 const ROLES: Record<Member["role"], { label: string; can: string; icon: LucideIcon }> = {
   admin: { label: "Administrator", can: "Clinics, plans, modules and people", icon: Crown },
@@ -27,7 +28,7 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
     onClose()
   }
   return (
-    <FormDialog className="sm:max-w-md" icon={UserPlus} title="Add person" description="Someone of our company. They get an email to set a password." problem={problem} submit="Add" onSubmit={save} onClose={onClose}>
+    <FormDialog className="sm:max-w-md" icon={UserPlus} title="Add person" description="Someone of our company." problem={problem} submit="Add" onSubmit={save} onClose={onClose}>
       <Field label="Name">
         <Input value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -49,13 +50,13 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
 
 export function Team() {
   const { members } = usePlatform()
-  const me = useMe()
+  const me = useLogin()
   const [adding, setAdding] = useState(false)
   const [role, setRole] = useState<"all" | Member["role"]>("all")
   const rows = members.filter((m) => role === "all" || m.role === role)
   return (
     <>
-      <PageTitle title="People" />
+      <PageTitle title="People" note="Sample data: these people are not saved and cannot sign in yet" />
       <div className="flex flex-wrap items-center gap-3">
         <StatStrip label="Role" value={role} onChange={setRole} stats={[{ id: "all", label: "Everyone", value: members.length, icon: UsersRound }, ...(Object.keys(ROLES) as Member["role"][]).map((r) => ({ id: r, label: ROLES[r].label, value: members.filter((m) => m.role === r).length, icon: ROLES[r].icon }))]} />
         <BigButton icon={Plus} onClick={() => setAdding(true)}>
@@ -82,7 +83,7 @@ export function Team() {
                 <Badge tone={m.active ? "emerald" : "zinc"}>{m.active ? "Active" : "Inactive"}</Badge>
               </td>
               <td className="text-right">
-                {m.id !== me.id && (
+                {m.email.toLowerCase() !== me?.email.toLowerCase() && (
                   <Button
                     size="sm"
                     variant="outline"

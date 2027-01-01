@@ -4,13 +4,14 @@ import { useState } from "react"
 import { BadgeCheck, Check, Minus, Pencil, Plus, Power } from "lucide-react"
 import { toast } from "sonner"
 import { FormDialog } from "@/components/form-dialog"
-import { Badge, BigButton, Field, PageTitle, Segments } from "@/components/kit"
+import { Badge, BigButton, Empty, Field, PageTitle, Segments } from "@/components/kit"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { act } from "@/lib/act"
 import { type ModuleId, MODULES, type Plan } from "@/lib/data"
 import { inr, plural } from "@/lib/format"
-import { addPlan, isLive, offered, openBranches, planNameTaken, priceOf, savePlan, setPlanActive, usePlatform } from "@/lib/store"
+import { addPlan, isLive, offered, openBranches, planNameTaken, savePlan, setPlanActive, usePlatform } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 const whole = (text: string) => /^\d+$/.test(text.trim())
@@ -76,10 +77,10 @@ function PlanDialog({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
                     : !modules.length
                       ? "Choose at least one module"
                       : ""
-  const save = () => {
+  const save = async () => {
     const details = { name: form.name.trim(), note: form.note.trim(), price: Number(form.price), trialDays: Number(form.trialDays), storageGb: Number(form.storageGb), maxBranches: limit(form.maxBranches), maxStaff: limit(form.maxStaff), modules }
-    if (plan) savePlan(plan.id, details, who === "all")
-    else addPlan(details)
+    if (plan) await savePlan(plan.id, details, who === "all")
+    else await addPlan(details)
     toast.success(`${details.name} ${plan ? "saved" : "created"}`, { description: plan ? (on.length ? `${plural(on.length, "clinic")} on this plan` : undefined) : "You can give it to a clinic now" })
     onClose()
   }
@@ -155,7 +156,7 @@ function PlanDialog({ plan, onClose }: { plan?: Plan; onClose: () => void }) {
 function PlanCard({ plan: p, last, onEdit }: { plan: Plan; /** The only plan still offered. */ last: boolean; onEdit: () => void }) {
   const { clinics } = usePlatform()
   const on = clinics.filter((c) => isLive(c) && c.planId === p.id)
-  const older = on.filter((c) => priceOf(c) !== p.price).length
+  const older = on.filter((c) => c.price !== p.price).length
   return (
     <article aria-label={p.name} className={cn("flex flex-col rounded-2xl border bg-card p-4 shadow-xs", !p.active && "bg-muted/60")}>
       <h2 className="flex items-center gap-2 font-semibold">
@@ -192,10 +193,7 @@ function PlanCard({ plan: p, last, onEdit }: { plan: Plan; /** The only plan sti
           variant="outline"
           disabled={last}
           title={last ? "At least one plan must be offered" : undefined}
-          onClick={() => {
-            setPlanActive(p.id, !p.active)
-            toast.success(p.active ? `${p.name} is not offered any more` : `${p.name} is offered again`, { description: p.active && on.length ? `${plural(on.length, "clinic")} on it can go on using it` : undefined })
-          }}
+          onClick={() => void act(setPlanActive(p.id, !p.active), p.active ? `${p.name} is not offered any more` : `${p.name} is offered again`, p.active && on.length ? `${plural(on.length, "clinic")} on it can go on using it` : undefined)}
         >
           <Power /> {p.active ? "Stop offering" : "Offer again"}
         </Button>
@@ -215,6 +213,7 @@ export function Plans() {
           Create plan
         </BigButton>
       </PageTitle>
+      {!plans.length && <Empty>No plans yet. Create the first one, then you can add clinics.</Empty>}
       <section aria-label="Plans" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {[...active, ...plans.filter((p) => !p.active)].map((p) => (
           <PlanCard key={p.id} plan={p} last={p.active && active.length === 1} onEdit={() => setDialog(p)} />

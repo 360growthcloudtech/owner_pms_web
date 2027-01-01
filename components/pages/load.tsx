@@ -7,7 +7,7 @@ import { LoadChart, type Measure } from "@/components/load-chart"
 import { Button } from "@/components/ui/button"
 import { type Clinic, type ModuleId, MODULES } from "@/lib/data"
 import { num, percent } from "@/lib/format"
-import { type Advice, ALL_MODULES, avgMs, errorRate, isBad, LIMITS, type Period, PERIODS, series, type Tie, usage, verdicts } from "@/lib/load"
+import { type Advice, ALL_MODULES, avgMs, errorRate, isBad, isMeasured, LIMITS, type Period, PERIODS, series, type Tie, usage, verdicts } from "@/lib/load"
 import { isLive, isOn, usePlatform } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
@@ -163,6 +163,7 @@ export function Load() {
       <PageTitle title="System load" note="Which clinic and module uses the server, and where it is slow">
         <Segments label="Period" value={period} onChange={setPeriod} options={PERIODS} />
       </PageTitle>
+      {!isMeasured() && <p className="rounded-xl border bg-card px-4 py-3 text-[13px]">Nothing is measured yet, so every number here is zero. The backend does not count the requests of the clinics so far.</p>}
       {troubled.length > 0 && (
         <ul className="space-y-2">
           {troubled.map(({ c, m, u }) => (

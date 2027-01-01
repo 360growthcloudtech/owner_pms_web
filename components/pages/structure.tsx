@@ -8,9 +8,10 @@ import { Badge, BigButton, BRANCH, ClinicLink, Empty, Field, PageTitle, SearchBo
 import { AddClinicDialog } from "@/components/pages/clinics"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { type Clinic, type Zone, ZONES } from "@/lib/data"
+import { act } from "@/lib/act"
+import { type Clinic, ZONES } from "@/lib/data"
 import { plural } from "@/lib/format"
-import { addBranch, branchesOf, isLive, openBranches, planOf, setBranchStatus, usePlatform } from "@/lib/store"
+import { addBranch, branchesOf, isLive, openBranches, planOf, setBranchStatus, usePlatform, zonesOf } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 function AddBranchDialog({ clinic, onClose }: { clinic: Clinic; onClose: () => void }) {
@@ -40,8 +41,8 @@ function AddBranchDialog({ clinic, onClose }: { clinic: Clinic; onClose: () => v
       description="It takes bookings once it is active"
       problem={problem}
       submit="Add branch"
-      onSubmit={() => {
-        addBranch({ clinicId: clinic.id, name: name.trim(), code, zone: (zone || undefined) as Zone | undefined })
+      onSubmit={async () => {
+        await addBranch(clinic.id, { name: name.trim(), code, zone: zone || null })
         toast.success(`${name.trim()} added to ${clinic.name}`)
         onClose()
       }}
@@ -73,7 +74,7 @@ export function BranchList({ clinic }: { clinic: Clinic }) {
   const [adding, setAdding] = useState(false)
   return (
     <>
-      {[...ZONES, undefined].map((zone) => {
+      {[...zonesOf(branches, clinic.id), undefined].map((zone) => {
         const inside = own.filter((b) => b.zone === zone)
         return inside.length ? (
           <section key={zone ?? "none"} className="not-first:mt-2">
@@ -94,12 +95,9 @@ export function BranchList({ clinic }: { clinic: Clinic }) {
                     size="sm"
                     variant="ghost"
                     className="w-24 text-primary"
-                    onClick={() => {
-                      setBranchStatus(b.id, b.status === "active" ? "inactive" : "active")
-                      toast.success(`${b.name} is now ${b.status === "active" ? "inactive" : "active"}`)
-                    }}
+                    onClick={() => void act(setBranchStatus(b, b.status === "Active" ? "Inactive" : "Active"), `${b.name} is now ${b.status === "Active" ? "inactive" : "active"}`)}
                   >
-                    {b.status === "active" ? "Deactivate" : "Activate"}
+                    {b.status === "Active" ? "Deactivate" : "Activate"}
                   </Button>
                 </li>
               ))}
@@ -143,7 +141,7 @@ function ClinicNode({ clinic, open, onToggle }: { clinic: Clinic; open: boolean;
 export function Structure() {
   const { clinics, branches } = usePlatform()
   const [search, setSearch] = useState("")
-  const [open, setOpen] = useState<string[]>(["aarohi"])
+  const [open, setOpen] = useState<string[]>([])
   const [adding, setAdding] = useState(false)
   const q = search.trim().toLowerCase()
   const rows = clinics.filter((c) => isLive(c) && `${c.name} ${c.ownerName} ${branchesOf(branches, c.id).map((b) => `${b.name} ${b.zone ?? ""}`).join(" ")}`.toLowerCase().includes(q))
@@ -169,7 +167,7 @@ export function Structure() {
           <ClinicNode key={c.id} clinic={c} open={!!q || open.includes(c.id)} onToggle={() => setOpen(open.includes(c.id) ? open.filter((x) => x !== c.id) : [...open, c.id])} />
         ))}
       </ul>
-      {!rows.length && <Empty>Nothing found for “{search}”.</Empty>}
+      {!rows.length && <Empty>{q ? `Nothing found for “${search}”.` : "No clinics yet. Add the first one."}</Empty>}
       {adding && <AddClinicDialog onClose={() => setAdding(false)} />}
     </>
   )

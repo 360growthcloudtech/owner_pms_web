@@ -4,10 +4,14 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
-import { ShieldCheck } from "lucide-react"
+import { KeyRound, LogOut, ShieldCheck } from "lucide-react"
+import { ChangePassword } from "@/components/auth/change-password"
+import { Button } from "@/components/ui/button"
+import { TeamRole } from "@/lib/api/admin"
 import { initials } from "@/lib/format"
 import { isOpen, NAV } from "@/lib/nav"
-import { useMe, usePlatform } from "@/lib/store"
+import { signOut, useLogin } from "@/lib/session"
+import { usePlatform } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 function Brand({ wide }: { wide: boolean }) {
@@ -62,8 +66,11 @@ function Nav({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   )
 }
 
+const ROLE: Record<TeamRole, string> = { Owner: "Owner", Admin: "Administrator", Support: "Support" }
 function User({ wide }: { wide: boolean }) {
-  const me = useMe()
+  const me = useLogin()
+  const [changing, setChanging] = useState(false)
+  if (!me) return null
   return (
     <div className="shrink-0 space-y-2 border-t border-white/10 pt-2">
       {wide && (
@@ -78,9 +85,20 @@ function User({ wide }: { wide: boolean }) {
         </span>
         <span className={cn("grid leading-tight whitespace-nowrap transition-opacity duration-200", !wide && "opacity-0")}>
           <span className="text-sm font-medium">{me.name}</span>
-          <span className="text-xs text-sidebar-foreground/70">Administration</span>
+          <span className="text-xs text-sidebar-foreground/70">{ROLE[me.role]}</span>
         </span>
+        {wide && (
+          <span className="ml-auto flex">
+            <Button variant="ghost" size="icon-sm" className="hover:bg-white/10 hover:text-white" aria-label="Change password" title="Change password" onClick={() => setChanging(true)}>
+              <KeyRound />
+            </Button>
+            <Button variant="ghost" size="icon-sm" className="hover:bg-white/10 hover:text-white" aria-label="Sign out" title="Sign out" onClick={() => signOut()}>
+              <LogOut />
+            </Button>
+          </span>
+        )}
       </div>
+      {changing && <ChangePassword onClose={() => setChanging(false)} />}
     </div>
   )
 }

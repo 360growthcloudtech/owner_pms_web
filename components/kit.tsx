@@ -18,16 +18,16 @@ export const TONES = {
 export type Tone = keyof typeof TONES
 
 export const SUB: Record<SubStatus, { label: string; tone: Tone; hint: string; icon: LucideIcon }> = {
-  trial: { label: "Trial", tone: "blue", hint: "Free until the end date", icon: Hourglass },
-  active: { label: "Active", tone: "emerald", hint: "Paid and working", icon: CircleCheck },
-  past_due: { label: "Past due", tone: "amber", hint: "Payment is late; the clinic still works", icon: Clock3 },
-  read_only: { label: "Read only", tone: "rose", hint: "The clinic can see its records but not add or change", icon: Eye },
-  cancelled: { label: "Cancelled", tone: "zinc", hint: "Nobody from the clinic can sign in", icon: Ban },
+  Trial: { label: "Trial", tone: "blue", hint: "Free until the end date", icon: Hourglass },
+  Active: { label: "Active", tone: "emerald", hint: "Paid and working", icon: CircleCheck },
+  PastDue: { label: "Past due", tone: "amber", hint: "Payment is late; the clinic still works", icon: Clock3 },
+  ReadOnly: { label: "Read only", tone: "rose", hint: "The clinic can see its records but not add or change", icon: Eye },
+  Cancelled: { label: "Cancelled", tone: "zinc", hint: "Nobody from the clinic can sign in", icon: Ban },
 }
 export const BRANCH: Record<Branch["status"], { label: string; tone: Tone }> = {
-  active: { label: "Active", tone: "emerald" },
-  onboarding: { label: "Being set up", tone: "blue" },
-  inactive: { label: "Inactive", tone: "zinc" },
+  Active: { label: "Active", tone: "emerald" },
+  Onboarding: { label: "Being set up", tone: "blue" },
+  Inactive: { label: "Inactive", tone: "zinc" },
 }
 export const TICKET: Record<Ticket["status"], { label: string; tone: Tone }> = {
   open: { label: "Open", tone: "amber" },
@@ -227,7 +227,7 @@ export function ClinicLink({ clinic, note }: { clinic: Clinic; note?: React.Reac
       <ClinicMark clinic={clinic} />
       <span className="min-w-0 leading-tight">
         <span className="block truncate font-medium group-hover:text-primary group-hover:underline">{clinic.name}</span>
-        <span className="block truncate text-xs text-muted-foreground">{note ?? `${clinic.speciality}, ${clinic.city}`}</span>
+        <span className="block truncate text-xs text-muted-foreground">{note ?? ([clinic.speciality, clinic.city].filter(Boolean).join(", ") || clinic.ownerName)}</span>
       </span>
     </Link>
   )

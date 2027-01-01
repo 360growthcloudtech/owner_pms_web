@@ -1,8 +1,7 @@
-import { type Clinic, type ModuleId, MODULES, NOW_HOUR, TODAY } from "@/lib/data"
-import { addDays } from "@/lib/format"
-import { isOn } from "@/lib/store"
+import { type Clinic, type ModuleId, MODULES } from "@/lib/data"
+import { addDays, today } from "@/lib/format"
 
-// Dummy numbers for the table usage_hourly: requests, errors and response time per clinic, module and hour.
+// Numbers of the table usage_hourly: requests, errors and response time per clinic, module and hour.
 export type Period = "today" | "7d" | "30d"
 export const PERIODS: { value: Period; label: string }[] = [
   { value: "today", label: "Today" },
@@ -15,43 +14,18 @@ export interface Usage {
   /** Requests times response time, to average later. */
   time: number
 }
-const WEIGHT: Record<ModuleId, number> = { patients: 1.3, appointments: 1.7, clinical: 1, billing: 0.9, packages: 0.35, pharmacy: 0.6, app: 1.5, messages: 0.45, loyalty: 0.15, reports: 0.2 }
-const SPEED: Record<ModuleId, number> = { patients: 92, appointments: 118, clinical: 104, billing: 131, packages: 96, pharmacy: 122, app: 88, messages: 74, loyalty: 69, reports: 410 }
-/** How much a module grows in 30 days. */
-const GROWTH: Record<ModuleId, number> = { patients: 0.04, appointments: 0.06, clinical: 0.05, billing: 0.05, packages: 0.03, pharmacy: 0.08, app: 0.18, messages: 0.35, loyalty: 0.02, reports: 0.12 }
-const DAY = 86_400_000
-const trend = (m: ModuleId, day: string) => (1 + GROWTH[m]) ** ((Date.parse(day) - Date.parse(TODAY)) / DAY / 30)
-/** Share of a day's work in each hour. */
-const HOURS = [0.3, 0.2, 0.1, 0.1, 0.2, 0.5, 1.2, 2.4, 4.6, 7.4, 9.6, 10.2, 8.8, 6.1, 5.9, 7.2, 8.6, 9.1, 7.8, 4.7, 2.6, 1.4, 0.7, 0.3]
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
 
-/** The same input always gives the same number from 0 to 1. */
-function noise(key: string) {
-  let h = 2166136261
-  for (const ch of key) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
-  h = Math.imul(h ^ (h >>> 15), 2246822507)
-  return ((h ^ (h >>> 13)) >>> 0) / 4294967295
-}
-
-function hour(c: Clinic, m: ModuleId, day: string, h: number): Usage {
-  if (!isOn(c, m) || day < c.joinedOn || (day === TODAY && h > NOW_HOUR)) return { requests: 0, errors: 0, time: 0 }
-  const n = noise(`${c.id}${m}${day}${h}`)
-  const sunday = new Date(`${day}T00:00:00Z`).getUTCDay() === 0 ? 0.35 : 1
-  const requests = Math.round(c.size * WEIGHT[m] * HOURS[h] * sunday * trend(m, day) * (0.75 + n / 2))
-  // Something is wrong in one module of one clinic today, so there is something to find.
-  const trouble = c.id === "orthoplus" && m === "pharmacy" && day === TODAY && h >= 9
-  return { requests, errors: Math.round(requests * (trouble ? 0.052 : 0.0012 + 0.002 * n)), time: requests * SPEED[m] * (trouble ? 9.5 : 0.85 + n * 0.4) }
-}
+const NONE: Usage = { requests: 0, errors: 0, time: 0 }
+/** One row of the table usage_hourly, by clinic, module, day and hour. Empty: the backend does not measure yet. */
+const MEASURED = new Map<string, Usage>()
+const hour = (c: Clinic, m: ModuleId, day: string, h: number) => MEASURED.get(`${c.id}|${m}|${day}|${h}`) ?? NONE
+/** False until there is something to show. */
+export const isMeasured = () => MEASURED.size > 0
 
 const add = (a: Usage, b: Usage): Usage => ({ requests: a.requests + b.requests, errors: a.errors + b.errors, time: a.time + b.time })
-const NONE: Usage = { requests: 0, errors: 0, time: 0 }
-const daysOf = (p: Period) => Array.from({ length: p === "today" ? 1 : p === "7d" ? 7 : 30 }, (_, i) => addDays(TODAY, -i)).reverse()
-const cache = new Map<string, Usage>()
-function dayUsage(c: Clinic, m: ModuleId, day: string) {
-  const key = `${c.id}|${isOn(c, m)}|${m}|${day}`
-  let u = cache.get(key)
-  if (!u) cache.set(key, (u = HOURS.reduce((sum, _, h) => add(sum, hour(c, m, day, h)), NONE)))
-  return u
-}
+const daysOf = (p: Period) => Array.from({ length: p === "today" ? 1 : p === "7d" ? 7 : 30 }, (_, i) => addDays(today(), -i)).reverse()
+const dayUsage = (c: Clinic, m: ModuleId, day: string) => HOURS.reduce((sum, h) => add(sum, hour(c, m, day, h)), NONE)
 
 export function usage(clinics: Clinic[], modules: readonly ModuleId[], period: Period) {
   let sum = NONE
@@ -62,7 +36,7 @@ export function usage(clinics: Clinic[], modules: readonly ModuleId[], period: P
 export function series(clinics: Clinic[], modules: readonly ModuleId[], period: Period) {
   const total = (read: (c: Clinic, m: ModuleId) => Usage) => clinics.reduce((s, c) => modules.reduce((t, m) => add(t, read(c, m)), s), NONE)
   const points = period === "today"
-    ? HOURS.slice(0, NOW_HOUR + 1).map((_, h) => ({ label: `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`, ...total((c, m) => hour(c, m, TODAY, h)) }))
+    ? HOURS.slice(0, new Date().getHours() + 1).map((h) => ({ label: `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`, ...total((c, m) => hour(c, m, today(), h)) }))
     : daysOf(period).map((d) => ({ label: `${Number(d.slice(8))} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(d.slice(5, 7)) - 1]}`, ...total((c, m) => dayUsage(c, m, d)) }))
   return points.map((p) => ({ ...p, ms: avgMs(p) }))
 }
@@ -107,7 +81,7 @@ export function judge({ share: exact, month, tie, bad }: { share: number; month:
 export function verdicts(clinics: Clinic[]): Verdict[] {
   const sum = (m: ModuleId, from: number, days: number) => {
     let total = NONE
-    for (const c of clinics) for (let i = from; i < from + days; i++) total = add(total, dayUsage(c, m, addDays(TODAY, -i)))
+    for (const c of clinics) for (let i = from; i < from + days; i++) total = add(total, dayUsage(c, m, addDays(today(), -i)))
     return total
   }
   // Today is not over yet, so it is left out.

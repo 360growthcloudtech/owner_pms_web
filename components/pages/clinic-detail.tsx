@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useState } from "react"
 import { Activity, ArrowLeft, Blocks, Building2, CreditCard, HardDrive, LifeBuoy, MapPin, ReceiptText, UsersRound } from "lucide-react"
 import { ClinicMark, Badge, Empty, Figures, PageTitle, Pane, Segments, SUB, SubBadge, Tabs, TICKET } from "@/components/kit"
+import { AccessLink } from "@/components/access-link"
 import { LoadChart } from "@/components/load-chart"
 import { ClinicModules } from "@/components/pages/modules"
 import { PaymentTable, SubscriptionDialog } from "@/components/pages/payments"
@@ -11,7 +12,7 @@ import { BranchList } from "@/components/pages/structure"
 import { Button } from "@/components/ui/button"
 import { date, dateTime, inr, num, percent } from "@/lib/format"
 import { ALL_MODULES, avgMs, errorRate, type Period, PERIODS, series, usage } from "@/lib/load"
-import { monthly, openBranches, planOf, priceOf, usePlatform, zonesOf } from "@/lib/store"
+import { monthly, openBranches, planOf, usePlatform, zonesOf } from "@/lib/store"
 
 const TABS = [
   { value: "overview", label: "Overview" },
@@ -30,7 +31,7 @@ export function ClinicDetail({ id }: { id: string }) {
   if (!c)
     return (
       <Empty>
-        This clinic was not found. New sample clinics are forgotten when the page reloads.{" "}
+        This clinic was not found.{" "}
         <Link href="/clinics" className="font-medium text-primary underline">
           Back to clinics
         </Link>
@@ -42,7 +43,7 @@ export function ClinicDetail({ id }: { id: string }) {
   const facts: [string, React.ReactNode][] = [
     ["Registered name", c.legalName],
     ["Zone", zonesOf(branches, c.id).join(", ") || "Not set"],
-    ["Speciality", c.speciality],
+    ["Speciality", c.speciality || "Not given"],
     ["Super admin", c.ownerName],
     ["Super admin's email", c.ownerEmail],
     ["Phone", c.phone],
@@ -63,12 +64,13 @@ export function ClinicDetail({ id }: { id: string }) {
             <SubBadge status={c.sub} />
           </span>
         }
-        note={`${c.city}, ${plan.name} plan. ${SUB[c.sub].hint}.`}
+        note={`${c.city ? `${c.city}, ` : ""}${plan.name} plan. ${SUB[c.sub].hint}.`}
       >
         <Button variant="outline" onClick={() => setEditing(true)}>
             Change subscription
           </Button>
       </PageTitle>
+      {!c.hasPassword && <AccessLink clinic={c} />}
       <Tabs label="Clinic" options={TABS} value={tab} onChange={setTab} />
 
       {tab === "overview" && (
@@ -77,7 +79,7 @@ export function ClinicDetail({ id }: { id: string }) {
             items={[
               { label: "Branches", value: openBranches(branches, c.id).length, note: plan.maxBranches ? `${plan.maxBranches} allowed` : "No limit", icon: MapPin },
               { label: "Staff logins", value: c.staff, note: plan.maxStaff ? `${plan.maxStaff} allowed` : "No limit", icon: UsersRound },
-              { label: "Storage", value: `${num(c.storageGb)} GB`, note: `of ${num(plan.storageGb)} GB`, icon: HardDrive },
+              { label: "Storage in the plan", value: `${num(plan.storageGb)} GB`, icon: HardDrive },
               { label: "Requests today", value: num(usage([c], ALL_MODULES, "today").requests), icon: Activity },
             ]}
           />
@@ -110,9 +112,9 @@ export function ClinicDetail({ id }: { id: string }) {
       )}
       {tab === "payments" && (
         <>
-          <Pane icon={CreditCard} title={`${plan.name}, ${c.cycle === "yearly" ? "paid every year" : "paid every month"}`} note={c.sub === "trial" ? `Trial ends on ${date(c.endsOn)}` : c.sub === "active" ? `Renews on ${date(c.endsOn)}` : `Period ended on ${date(c.endsOn)}`}>
+          <Pane icon={CreditCard} title={`${plan.name}, ${c.cycle === "Yearly" ? "paid every year" : "paid every month"}`} note={c.sub === "Trial" ? `Trial ends on ${date(c.endsOn)}` : c.sub === "Active" ? `Renews on ${date(c.endsOn)}` : `Period ended on ${date(c.endsOn)}`}>
             <p className="text-2xl font-semibold tabular-nums">
-              {inr(monthly(c) || priceOf(c))} <span className="text-sm font-normal text-muted-foreground">a month + GST</span>
+              {inr(monthly(c) || c.price)} <span className="text-sm font-normal text-muted-foreground">a month + GST</span>
             </p>
           </Pane>
           <Pane icon={ReceiptText} title="Payments" bodyClassName="p-0">
